@@ -176,6 +176,29 @@ export async function readPdf(page, bytes) {
   }, Buffer.from(bytes).toString('base64'));
 }
 
+/** Where each picture sits on each page of a PDF: one list per page of { x, y, w, h } in points, from the top-left. */
+export async function pdfImageBoxes(page, bytes) {
+  return page.evaluate(async (b64) => {
+    const data = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    const { openPdf, closePdf, pdfjs } = await import(new URL('js/pdfjs.js', location.href).href);
+    const { OPS } = await pdfjs(), pdf = await openPdf(data), out = [];
+    const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const pg = await pdf.getPage(i), H = pg.view[3], ops = await pg.getOperatorList(), boxes = [];
+      let m = [1, 0, 0, 1, 0, 0]; const stack = [];
+      ops.fnArray.forEach((fn, k) => {
+        const a = ops.argsArray[k];
+        if (fn === OPS.save) stack.push(m); else if (fn === OPS.restore) m = stack.pop() || m;
+        else if (fn === OPS.transform) m = mul(m, a);
+        else if (fn === OPS.paintImageXObject || fn === OPS.paintJpegXObject) boxes.push({ x: m[4], y: H - m[5] - m[3], w: m[0], h: m[3] });
+      });
+      out.push(boxes);
+    }
+    await closePdf(pdf);
+    return out;
+  }, Buffer.from(bytes).toString('base64'));
+}
+
 /** The colour [r, g, b] of the open sheet's stored plan picture at a spot, given as fractions of its width and height. */
 export async function planColour(page, fx, fy) {
   return page.locator('#mapImg').evaluate(async (im, [fx, fy]) => {
