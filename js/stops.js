@@ -123,14 +123,13 @@ function renderSheet(full) {
 }
 /* Collapsed row shows what's filled in, so the twirl never hides data. */
 function renderDimSum(p) { const t = hasDims(p) ? dimsText(p) : 'Optional'; const el = $('sDimSum'); el.textContent = t; el.classList.toggle('set', hasDims(p)); }
-/* Categories already used in this survey, as buttons, so every pin gets the same spelling. */
+/* The last few categories used in this survey, as buttons, so every pin gets the same spelling. */
 function renderCatChips(p) {
   const used = new Map();
-  if (!isNote(p)) for (const x of S.stops) if (catKey(x) && x.id !== p.id && !used.has(catKey(x))) used.set(catKey(x), catName(x));
-  used.delete(catKey(p));
-  const cats = [...used.values()].sort((a, b) => a.localeCompare(b));
+  if (!isNote(p)) for (const x of [...S.stops].reverse()) if (used.size < 8 && catKey(x) && catKey(x) !== catKey(p) && x.id !== p.id && !used.has(catKey(x))) used.set(catKey(x), catName(x));
+  const cats = [...used.values()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
   $('sCatChips').innerHTML = cats.map(c => `<button class="zchip" type="button">${esc(c)}</button>`).join('');
-  $('sCatChips').querySelectorAll('.zchip').forEach((b, i) => (b.onclick = () => { $('sCat').value = cats[i]; setCat(cats[i]); renderCatChips(p); }));
+  $('sCatChips').querySelectorAll('.zchip').forEach((b, i) => (b.onclick = e => { $('sCat').value = cats[i]; setCat(cats[i]); renderCatChips(p); if (e.detail === 0) $('sCat').focus(); }));   // pressed with a keyboard: the button is gone, so keep the place
 }
 function setCat(v) { const p = sel(); if (!p || isNote(p)) return; if (v) p.category = v; else delete p.category; schedule(p); renderStops(); }
 function setZone(v) { const p = sel(); if (!p) return; p.zone = v; if (!isNote(p)) S.lastZone = v; schedule(p); renderStops(); }

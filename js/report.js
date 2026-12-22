@@ -112,7 +112,7 @@ async function buildReport(progress) {
     if (snipSheet?.id !== sh.id) { if (snipSheet) snipSheet.im.src = ''; snipSheet = null; snipSheet = { id: sh.id, im: await loadImg(await blobURL(sh.mapId)) }; }
     const im = snipSheet.im, IW = im.naturalWidth, IH = im.naturalHeight;
     let cw = Math.round(Math.max(IW, IH) * SNIP_FRACTION), ch = Math.round(cw * 0.75);
-    cw = Math.min(cw, IW); ch = Math.min(ch, IH);
+    cw = Math.min(cw, IW); ch = Math.min(ch, IH, Math.round(cw * 1.5));   // a very narrow plan would make it taller than the page
     const sx = Math.max(0, Math.min(IW - cw, Math.round(p.x * IW - cw / 2)));
     const sy = Math.max(0, Math.min(IH - ch, Math.round(p.y * IH - ch / 2)));
     const outW = 800, outH = Math.round(800 * ch / cw), k = outW / cw;
@@ -159,12 +159,13 @@ async function buildReport(progress) {
     ensure(keep);
     if (key) mark(key);
     font('bold'); doc.setFontSize(12); doc.setTextColor(...BLACK);
-    doc.text(t, M, y + 12);
+    doc.text(clipLine(t, CW), M, y + 12);
     doc.setDrawColor(...ACCENT); doc.setLineWidth(1.5); doc.line(M, y + 18, M + CW, y + 18);
     y += 30;
   };
 
-  const clip = (x, w, n) => { const l = doc.splitTextToSize(x, w); if (l.length > n) { l.length = n; l[n - 1] = l[n - 1].replace(/.{0,3}$/, '…'); } return l; }; // cut text ends in …
+  const clipLine = (x, w) => { let t = String(x); if (doc.getTextWidth(t) <= w) return t; while (t && doc.getTextWidth(t + '…') > w) t = t.slice(0, -1); return t.trimEnd() + '…'; }; // one line, cut by letter: a long unbroken word can't push out what's before it
+  const clip = (x, w, n) => { if (n === 1) return [clipLine(x, w)]; const l = doc.splitTextToSize(x, w); if (l.length > n) { l.length = n; l[n - 1] = l[n - 1].replace(/.{0,3}$/, '…'); } return l; }; // cut text ends in …
   const sheets = (s.sheets || []).filter(sh => sh.mapId);
   const multi = sheets.length > 1;
   const sheetName = id => (sheets.find(x => x.id === id) || {}).name || '';
@@ -172,12 +173,12 @@ async function buildReport(progress) {
   const pinsOn = sh => stops.filter(p => p.sheetId === sh.id && p.x != null);
   const drawn = sheets.filter(sh => !multi || pinsOn(sh).length);         // sheets that get a page
   const groups = byCategory(pins), grouped = groups.some(g => g.name);
-  const catTitle = g => g.name || 'Uncategorized';
+  const catTitle = g => g.name ? pdfSafe(g.name, inter).trim() || 'Unnamed category' : 'Uncategorized';   // a name of emoji alone leaves nothing to print
   const showMeta = s.reportMeta === true;                                  // GPS and times: only when asked for in Survey settings
 
   // Cover page: the project, then the contents
   doc.setFontSize(26); font('bold');
-  const tl = clip(s.name || 'Untitled survey', CW - 48, 3), bandH = 76 + tl.length * 31;
+  const tl = clip(pdfSafe(s.name, inter).trim() || 'Untitled survey', CW - 48, 3), bandH = 76 + tl.length * 31;
   doc.setFillColor(...BLACK); doc.rect(M, y, CW, bandH, 'F');
   doc.setFontSize(9); doc.setTextColor(176, 170, 163);
   doc.text('SITE SURVEY REPORT', M + 24, y + 34, { charSpace: 1.4 });
@@ -285,7 +286,7 @@ async function buildReport(progress) {
       doc.addImage(snip.data, 'JPEG', M, top, sw, sh2, undefined, 'FAST');
       doc.setDrawColor(...DIV); doc.setLineWidth(0.75); doc.rect(M, top, sw, sh2);
       font('normal'); doc.setFontSize(7.5); doc.setTextColor(...MID);
-      doc.text('Plan detail' + (multi ? ' — ' + shp.name : ''), M, top + sh2 + 10);
+      doc.text(clipLine('Plan detail' + (multi ? ' — ' + shp.name : ''), sw), M, top + sh2 + 10);
       const nx = M + sw + 14, nw = CW - sw - 14;
       let ny = top, broke = false;
       if (p.note) {
@@ -345,9 +346,6 @@ async function buildReport(progress) {
   // General notes: what applies to the whole site comes first
   if (notes.length) section('General notes', 'notes');
   for (const p of notes) await detail(p);
-  /* The plan follows on the same page if there's room for it at a useful size, else on the next page */
-  if (notes.length && sheets.length && BOTTOM - y < (BOTTOM - CT) * 0.6) { doc.addPage(); y = CT; }
-  else if (notes.length) y += 6;
 
   // Plan sheets with pins
   let plansDrawn = 0;
@@ -356,11 +354,16 @@ async function buildReport(progress) {
     progress(multi ? `Adding ${sh.name}…` : 'Adding the plan…');
     let img = null; try { img = await reportImage(sh.mapId, 3000, pinPainter(onSheet)); } catch (e) { console.warn('plan skipped', e); }
     if (img) {
-      if (plansDrawn) { doc.addPage(); y = CT; }
+      /* The first plan follows the general notes on the same page if there's room for it at a useful size */
+      if (plansDrawn || (notes.length && BOTTOM - y < (BOTTOM - CT) * 0.6)) { doc.addPage(); y = CT; }
+      else if (notes.length) y += 6;
       plansDrawn++;
       sectionHead(multi ? `Site plan — ${sh.name}` : 'Site plan', 'plan:' + sh.id);
       let w = CW, h = CW * img.h / img.w;
-      const maxH = BOTTOM - y - 18;
+      font('italic'); doc.setFontSize(8.5);
+      const cap = (multi ? `Pins on this sheet: ${onSheet.map(p => p.n).join(', ')}. ` : 'Numbered pins mark where each note and photo was taken. ') + (onSheet.some(p => p.issue) ? 'Red pins are issues. ' : '') + 'Tap a pin to go to its details.';
+      const capl = doc.splitTextToSize(cap, CW), capH = 18 + (capl.length - 1) * 10;
+      const maxH = BOTTOM - y - capH;
       if (h > maxH) { h = maxH; w = h * img.w / img.h; }
       const x = M + (CW - w) / 2;
       doc.addImage(img.data, 'JPEG', x, y, w, h, undefined, 'FAST');
@@ -369,9 +372,8 @@ async function buildReport(progress) {
         for (const p of onSheet) { const px = x + p.x * w, py = y + p.y * h, cy = py - r * 1.4; jump(p.id, px - hr, cy - hr, hr * 2, py - cy + hr); } }
       y += h + 12;
       font('italic'); doc.setFontSize(8.5); doc.setTextColor(...MID);
-      const cap = (multi ? `Pins on this sheet: ${onSheet.map(p => p.n).join(', ')}. ` : 'Numbered pins mark where each note and photo was taken. ') + (onSheet.some(p => p.issue) ? 'Red pins are issues. ' : '') + 'Tap a pin to go to its details.';
-      doc.text(doc.splitTextToSize(cap, CW), M, y + 4);
-      y += 18;
+      doc.text(capl, M, y + 4);
+      y += capH;
     }
   }
 
@@ -386,10 +388,12 @@ async function buildReport(progress) {
     doc.setDrawColor(...RED); doc.setLineWidth(3); doc.line(M, y + 18, M + CW, y + 18);
     y += 30;
     for (const p of issues) {
-      doc.setFontSize(10);
+      font('normal'); doc.setFontSize(10);
       let nl = p.note ? doc.splitTextToSize(p.note, CW - 44) : [];
       if (nl.length > 6) { nl = nl.slice(0, 6); nl[5] = nl[5].replace(/.{0,3}$/, '…'); }
+      font('bold'); doc.setFontSize(10.5);
       const zl = doc.splitTextToSize(p.zone || (isNote(p) ? 'General note' : 'No location named'), CW - 44);
+      font('normal'); doc.setFontSize(10);
       const dl = hasDims(p) && !isNote(p) ? doc.splitTextToSize(dimsText(p, true), CW - 44) : [];
       const h = 14 + zl.length * 13 + dl.length * 13 + nl.length * 13 + 14;
       ensure(Math.min(h, 120));
@@ -406,7 +410,7 @@ async function buildReport(progress) {
       if (dl.length) { doc.setTextColor(...MID); for (const l of dl) { doc.text(l, M + 38, y); y += 13; } doc.setTextColor(...BLACK); }
       for (const l of nl) { doc.text(l, M + 38, y); y += 13; }
       doc.setFontSize(8.5); doc.setTextColor(...MID);
-      const lead = `${stopTag(p)}${!isNote(p) && multi && sheetName(p.sheetId) ? ' · ' + sheetName(p.sheetId) : ''} · details on page `;
+      const lead = `${stopTag(p)}${!isNote(p) && multi && sheetName(p.sheetId) ? ' · ' + clipLine(sheetName(p.sheetId), 220) : ''} · details on page `;
       doc.text(lead, M + 38, y);
       jump(p.id, M, top, CW, h, { x: M + 38 + doc.getTextWidth(lead), y, size: 8.5, align: 'left' });
       y = Math.max(y, top + h) + 8;
@@ -515,7 +519,7 @@ async function buildReport(progress) {
     font('normal'); doc.setTextColor(...MID);
     doc.text('  |  ' + BRAND.tagline, M + cw, 38);
     if (logo) { const lw = 33, lh = lw * logo.ar; doc.addImage(logo.data, 'PNG', M + CW - lw, 40 - lh, lw, lh, 'llogo'); }
-    if (i > toc.at(-1).page) {   // ways back, on every page after the contents
+    if (i > (toc.at(-1)?.page ?? 1)) {   // ways back, on every page after the contents
       font('normal'); doc.setFontSize(8.5); doc.setTextColor(...BLACK); doc.setDrawColor(...MID); doc.setLineWidth(0.5);
       let rx = M + CW - 33 - 16;
       const back = (t, to) => {

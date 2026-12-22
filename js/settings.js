@@ -78,16 +78,19 @@ async function deleteSurveyAction() {
 /* Start-up wiring (event handlers and the like): main.js calls this once every module has loaded. */
 function start() {
   $('setSurveyor').addEventListener('input', () => {
+    if (!S.cur) return;
     S.cur.surveyor = $('setSurveyor').value.trim();
     debounce('surveyor', () => { if (!S.cur) return; ls.set('surveyor', S.cur.surveyor); touch(); $('svSurveyor').textContent = S.cur.surveyor ? 'Surveyor: ' + S.cur.surveyor : ''; }, 500);
   });
   for (const [id, k] of COVER) $(id).addEventListener('input', () => {
+    if (!S.cur) return;
     /* Kept on the survey at once, saved a moment later: a redraw in between (say, dropping a pin) refills these boxes from it */
     const v = $(id).value.trim(); if (v) S.cur[k] = v; else delete S.cur[k];
     debounce(k, () => touch(), 500);
   });
-  /* An emptied date goes back to the day the survey was created. Desktop browsers send half-typed years (0002) as they go: those wait. */
-  $('setDate').onchange = () => { const v = $('setDate').value; if (!S.cur || (v && v < '1900')) return; if (v) S.cur.date = v; else delete S.cur.date; touch(); };
+  /* An emptied date goes back to the day the survey was created. Desktop browsers send half-typed years (0002) as they go,
+     and nothing at all for an unfinished or impossible date (badInput): those leave the saved date alone. */
+  $('setDate').onchange = () => { const el = $('setDate'), v = el.value; if (!S.cur || el.validity.badInput || (v && v < '1900')) return; if (v) S.cur.date = v; else delete S.cur.date; touch(); };
   $('setDate').onblur = () => { if (S.cur) $('setDate').value = dayValue(surveyDay(S.cur)); };
   $('setMeta').onchange = () => { S.cur.reportMeta = $('setMeta').checked; touch(); };
   $('setGps').onchange = () => { S.cur.gps = $('setGps').checked; touch(); };

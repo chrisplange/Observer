@@ -163,3 +163,90 @@ test('a long survey: contents and summary run over several pages and every link 
   expect(rows).toHaveLength(90);
   for (const r of rows) expect(r.page).toBeGreaterThanOrEqual(from);
 });
+
+test('awkward surveys: unbroken names keep the pin number, emoji categories get a heading, no blank pages', async ({ page }) => {
+  await openApp(page);
+  await newSurvey(page, 'Savanna exhibit', { plan: false });
+  await addPinNoPlan(page);
+  await fillPin(page, { location: 'https://example.com/site/building-7/level-3/room-0123456789-abcdefg', issue: true });
+  await setCategory(page, '🔥');
+  await closePin(page);
+  let { pages } = await report(page);
+  expect(pages.at(-1)).toContain('Pin 1 — https://example.com/');
+  expect(pages[0]).toContain('Unnamed category');
+
+  // General notes and two plans with nothing pinned on them: the report ends with the notes
+  await page.click('#backBtn');
+  await newSurvey(page, 'Roof walk');
+  await page.setInputFiles('#mapFile', PLAN_PDF_3_PAGES);
+  await page.locator('#sheetGrid button').nth(0).click();
+  await page.locator('#sheetGrid button').nth(1).click();
+  await page.click('#sheetAdd');
+  await expect(page.locator('#mapInner')).toBeVisible();
+  await page.click('#addNoteBtn');
+  await fillPin(page, { location: 'Access', photos: [PHOTO_A, PHOTO_A, PHOTO_A] });
+  await closePin(page);
+  pages = (await report(page)).pages;
+  expect(pages.at(-1)).toContain('Photo N1.3');
+});
+
+test('survey date: an unfinished date keeps the saved one, and clearing it goes back to the day of creation', async ({ page, browserName }) => {
+  await openApp(page);
+  await newSurvey(page, 'Savanna exhibit', { plan: false });
+  await openSettings(page);
+  const date = page.locator('#setDate'), created = await date.inputValue();
+  await date.fill('2026-03-31'); await date.blur();
+  if (browserName === 'chromium') {   // typing into the parts of a date: Feb 31 doesn't exist
+    await date.focus(); await page.keyboard.type('02'); await date.blur();
+    await expect(date).toHaveValue('2026-03-31');
+  }
+  await date.fill(''); await date.blur();
+  await expect(date).toHaveValue(created);
+});
+
+test.describe('west of Greenwich', () => {
+  test.use({ timezoneId: 'America/Los_Angeles' });
+  test('the survey date is the day that was picked', async ({ page }) => {
+    await openApp(page);
+    await newSurvey(page, 'Savanna exhibit', { plan: false });
+    await openSettings(page);
+    await page.fill('#setDate', '2026-03-31'); await page.locator('#setDate').blur();
+    await expect(page.locator('#setDate')).toHaveValue('2026-03-31');
+    await page.click('#backBtn');
+    await expect(page.locator('#surveyList .scard')).toContainText('Mar 31, 2026');
+  });
+});
+
+test('a survey name or client typed just before dropping a pin is kept', async ({ page }) => {
+  await openApp(page);
+  await newSurvey(page, 'Savanna exhibit');
+  await loadPlan(page);
+  await openSettings(page);
+  await page.evaluate(() => {   // in one go, well inside the half second before typing is saved
+    const type = (id, v) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); };
+    type('svName', 'Lion house'); type('setClient', 'City Zoo');
+    document.getElementById('addBtn').click();
+  });
+  await expect(page.locator('#svName')).toHaveValue('Lion house');
+  await page.click('#backBtn');
+  await expect(page.locator('#surveyList .scard')).toContainText('Lion house');
+  await page.locator('#surveyList .scard').click();
+  await expect(page.locator('#setClient')).toHaveValue('City Zoo');
+});
+
+test('a survey shared read-only shows its categories but they cannot be changed', async ({ page }) => {
+  await openApp(page);
+  await newSurvey(page, 'Savanna exhibit', { plan: false });
+  await addPinNoPlan(page);
+  await setCategory(page, 'Electrical');
+  await closePin(page);
+  await page.click('#backBtn');
+  await page.evaluate(async () => {
+    const { idb } = await import(new URL('js/db.js', location.href).href), { openSurvey } = await import(new URL('js/survey.js', location.href).href);
+    const s = (await idb.all('surveys'))[0]; await idb.put('surveys', { ...s, readonly: true }); await openSurvey(s.id);
+  });
+  await page.locator('#stopList .stop').click();
+  await expect(page.locator('#sCat')).toHaveValue('Electrical');
+  await expect(page.locator('#sCat')).not.toBeEditable();
+  await expect(page.locator('#sCatChips')).toBeHidden();
+});
