@@ -1,5 +1,5 @@
 /* Pins (called stops in the code): creating them, the pin editor, saving edits, GPS, room dimensions. */
-import { $, appear, esc, fmtDate, isNote, stopTag, storageMsg, toast, twoTap, uid, vanish } from './util.js';
+import { $, appear, catKey, catName, esc, fmtDate, isNote, stopTag, storageMsg, toast, twoTap, uid, vanish } from './util.js';
 import { DIM_KEYS, dimsText, hasDims } from './dims.js';
 import { dropURL, hydrate, idb } from './db.js';
 import { S, sel, touch } from './state.js';
@@ -108,11 +108,14 @@ function renderSheet(full) {
   const zones = gen ? [] : [...new Set(S.stops.filter(x => !isNote(x)).map(x => x.zone).filter(Boolean))].filter(z => z !== p.zone).slice(-6);
   $('sChips').innerHTML = zones.map(z => `<button class="zchip" type="button">${esc(z)}</button>`).join('');
   $('sChips').querySelectorAll('.zchip').forEach((c, i) => (c.onclick = () => { $('sZone').value = zones[i]; setZone(zones[i]); }));
+  if (full || document.activeElement !== $('sCat')) $('sCat').value = p.category || '';
+  $('sCatBox').hidden = gen; $('sCatChips').hidden = gen || !!S.cur.readonly;
+  renderCatChips(p);
   renderGps(p);
   $('sIssue').checked = !!p.issue; $('sIssueBox').classList.toggle('on', !!p.issue);
   $('sMove').hidden = !S.cur.mapId || gen;
   const ro = !!S.cur.readonly;
-  for (const id of ['sZone', 'sNote', 'sDimW', 'sDimD', 'sDimH']) $(id).readOnly = ro;
+  for (const id of ['sZone', 'sCat', 'sNote', 'sDimW', 'sDimD', 'sDimH']) $(id).readOnly = ro;
   $('sDims').hidden = gen || (ro && !hasDims(p));
   $('sIssue').disabled = ro; $('sChips').hidden = ro;
   $('sMove').textContent = p.x == null ? 'Place on plan' : 'Move pin';
@@ -120,6 +123,16 @@ function renderSheet(full) {
 }
 /* Collapsed row shows what's filled in, so the twirl never hides data. */
 function renderDimSum(p) { const t = hasDims(p) ? dimsText(p) : 'Optional'; const el = $('sDimSum'); el.textContent = t; el.classList.toggle('set', hasDims(p)); }
+/* Categories already used in this survey, as buttons, so every pin gets the same spelling. */
+function renderCatChips(p) {
+  const used = new Map();
+  if (!isNote(p)) for (const x of S.stops) if (catKey(x) && x.id !== p.id && !used.has(catKey(x))) used.set(catKey(x), catName(x));
+  used.delete(catKey(p));
+  const cats = [...used.values()].sort((a, b) => a.localeCompare(b));
+  $('sCatChips').innerHTML = cats.map(c => `<button class="zchip" type="button">${esc(c)}</button>`).join('');
+  $('sCatChips').querySelectorAll('.zchip').forEach((b, i) => (b.onclick = () => { $('sCat').value = cats[i]; setCat(cats[i]); renderCatChips(p); }));
+}
+function setCat(v) { const p = sel(); if (!p || isNote(p)) return; if (v) p.category = v; else delete p.category; schedule(p); renderStops(); }
 function setZone(v) { const p = sel(); if (!p) return; p.zone = v; if (!isNote(p)) S.lastZone = v; schedule(p); renderStops(); }
 
 function renderIssueCount() {
@@ -134,6 +147,8 @@ function start() {
   window.addEventListener('pagehide', flushSaves);
   $('sClose').onclick = () => { closeSheet(); renderSurvey(); backToPlan(); };
   $('sZone').addEventListener('input', e => setZone(e.target.value.trim()));
+  $('sCat').addEventListener('input', e => setCat(e.target.value.trim()));
+  $('sCat').addEventListener('blur', () => { flushSaves(); });
   $('sNote').addEventListener('input', e => { const p = sel(); if (!p) return; p.note = e.target.value; schedule(p); });
   $('sZone').addEventListener('blur', () => { flushSaves(); });
   $('sNote').addEventListener('blur', () => { flushSaves(); renderStops(); });

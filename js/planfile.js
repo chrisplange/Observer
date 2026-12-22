@@ -38,7 +38,7 @@ async function addPdfPages(pdf, pages, labels, base, file) {
   for (const n of pages) {
     k++; busy(pages.length > 1 ? `Preparing sheet ${k} of ${pages.length}…` : 'Preparing the sheet…');
     const r = await pdfSheetBlob(pdf, n);
-    items.push({ ...r, name: (labels && labels[n - 1]) || (pdf.numPages > 1 ? `Page ${n}` : base), page: n });
+    items.push({ ...r, name: (labels && labels[n - 1]) || (pdf.numPages > 1 ? `Sheet ${n}` : base), page: n });
   }
   if (file && file.size <= PDF_KEEP_MAX) {
     busy('Saving the sheets for sharp zoom…');

@@ -77,10 +77,10 @@ test('the report has a General notes section, and lists a flagged note under Iss
   await closePin(page);
 
   const pages = await readPdf(page, (await buildReport(page)).bytes);
-  const all = pages.join('\n');
-  for (const text of ['General notes', 'Note 1 — Access and parking', 'Service gate locked before 8am', 'Photo N1.1', 'Pin summary', 'Viewing deck']) expect(all).toContain(text);
-  // At the top: right under the title, before the site plan and the pins
-  expect(pages[0]).toContain('General notes');
+  for (const text of ['General notes', 'Note 1 — Access and parking', 'Service gate locked before 8am', 'Photo N1.1', 'Pin summary', 'Viewing deck']) expect(pages.join('\n')).toContain(text);
+  // First after the cover page (whose contents name every section), before the site plan and the pins
+  expect(pages[1]).toContain('Note 1 — Access and parking');
+  const all = pages.slice(1).join('\n');
   expect(all.indexOf('Note 1 — Access and parking')).toBeLessThan(all.indexOf('Site plan'));
   expect(all.indexOf('Site plan')).toBeLessThan(all.indexOf('Pin 1 — Viewing deck'));
   expect(all).toContain('Numbered pins mark where each note and photo was taken.');

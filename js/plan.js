@@ -1,5 +1,5 @@
 /* Placing pins on the plan (tap, press and hold, drag), Move pin, and the pin list. */
-import { $, esc, fmtDate, isNote, toast } from './util.js';
+import { $, catKey, catName, esc, fmtDate, isNote, toast } from './util.js';
 import { dimsText, hasDims } from './dims.js';
 import { hydrate } from './db.js';
 import { S, sel, touch } from './state.js';
@@ -148,7 +148,7 @@ function stopRow(p) {
       ${hasDims(p) && !gen ? `<span class="dim">${esc(dimsText(p))}</span>` : ''}
       ${p.note ? `<span class="note">${esc(p.note)}</span>` : ''}
       ${ph.length ? `<span class="thumbs">${ph.slice(0, 8).map(id => `<img data-blob="${id}" alt="">`).join('')}</span>` : ''}
-      <span class="sf"><span>${esc(fmtDate(p.createdAt))}</span><span>${ph.length} photo${ph.length === 1 ? '' : 's'}</span>${!gen && p.x == null && S.cur.mapId ? '<span>not on the plan</span>' : ''}${!gen && S.cur.sheets.length > 1 && sheetById(p.sheetId) ? `<span>${esc(sheetById(p.sheetId).name)}</span>` : ''}</span>
+      <span class="sf">${catKey(p) ? `<span class="cat">${esc(catName(p))}</span>` : ''}<span>${esc(fmtDate(p.createdAt))}</span><span>${ph.length} photo${ph.length === 1 ? '' : 's'}</span>${!gen && p.x == null && S.cur.mapId ? '<span>not on the plan</span>' : ''}${!gen && S.cur.sheets.length > 1 && sheetById(p.sheetId) ? `<span>${esc(sheetById(p.sheetId).name)}</span>` : ''}</span>
     </span></button>`;
 }
 /* The pin list, and under it the general notes (observations that don't belong to one spot). */

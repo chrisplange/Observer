@@ -176,6 +176,26 @@ export async function readPdf(page, bytes) {
   }, Buffer.from(bytes).toString('base64'));
 }
 
+/** The links on each page of a PDF, and its bookmarks: { links: [[{ x, y, w, h, page }]], outline: [{ title, page, items }] }.
+    Pages are counted from 1; positions are in points from the top-left. */
+export async function readPdfLinks(page, bytes) {
+  return page.evaluate(async (b64) => {
+    const data = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    const { openPdf, closePdf } = await import(new URL('js/pdfjs.js', location.href).href);
+    const pdf = await openPdf(data), links = [];
+    const target = async dest => (await pdf.getPageIndex(dest[0])) + 1;
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const pg = await pdf.getPage(i), H = pg.view[3], out = [];
+      for (const a of await pg.getAnnotations()) if (a.dest) out.push({ x: a.rect[0], y: H - a.rect[3], w: a.rect[2] - a.rect[0], h: a.rect[3] - a.rect[1], page: await target(a.dest) });
+      links.push(out);
+    }
+    const tree = async items => Promise.all((items || []).map(async o => ({ title: o.title, page: await target(o.dest), items: await tree(o.items) })));
+    const outline = await tree(await pdf.getOutline());
+    await closePdf(pdf);
+    return { links, outline };
+  }, Buffer.from(bytes).toString('base64'));
+}
+
 /** Where each picture sits on each page of a PDF: one list per page of { x, y, w, h } in points, from the top-left. */
 export async function pdfImageBoxes(page, bytes) {
   return page.evaluate(async (b64) => {

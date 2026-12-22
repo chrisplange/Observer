@@ -302,6 +302,7 @@ select.field{appearance:none;-webkit-appearance:none;padding-right:34px;backgrou
 .stop .zone.none{color:var(--label3);font-weight:400;font-style:italic}
 .stop .note{color:var(--label2);font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .stop .sf{font-size:12px;color:var(--label3);display:flex;gap:12px;flex-wrap:wrap;letter-spacing:0}
+.stop .sf .cat{font-weight:600;color:var(--label2);overflow-wrap:anywhere}
 .thumbs{display:flex;gap:6px;overflow-x:auto;margin-top:2px}
 .thumbs img{width:56px;height:56px;object-fit:cover;border-radius:3px;flex:none;background:var(--fill2)}
 .listempty{padding:18px;color:var(--label2);border:1px dashed var(--sep);border-radius:var(--r-win);font-size:15px;margin-top:12px}
@@ -698,6 +699,20 @@ body.editing{overflow:hidden}
         <label class="fl">Surveyor
           <input class="field" id="setSurveyor" maxlength="60" placeholder="Your name">
         </label>
+        <label class="fl">Survey date
+          <input class="field" type="date" id="setDate" min="1900-01-01" max="2999-12-31">
+        </label>
+        <label class="fl">Client
+          <input class="field" id="setClient" maxlength="90" placeholder="Optional" autocomplete="off">
+        </label>
+        <label class="fl">Site address
+          <input class="field" id="setAddress" maxlength="160" placeholder="Optional" autocomplete="off">
+        </label>
+        <label class="fl">Project number
+          <input class="field" id="setProjectNo" maxlength="40" placeholder="Optional" autocomplete="off">
+        </label>
+        <p class="sub">These go on the report’s cover page. Anything left blank is left out.</p>
+        <label class="check"><input type="checkbox" id="setMeta"> Show GPS and times in the report</label>
         <label class="check"><input type="checkbox" id="setGps"> Record GPS with each new pin</label>
         <div class="shset" id="sheetSettings" hidden></div>
         <div class="row"><button class="btn" id="replaceMap">Replace this sheet</button></div>
@@ -737,6 +752,10 @@ body.editing{overflow:hidden}
       <input class="field" id="sZone" maxlength="90" placeholder="e.g. Main viewing deck" autocomplete="off">
     </label>
     <div class="zchips" id="sChips"></div>
+    <label class="fl" id="sCatBox">Category
+      <input class="field" id="sCat" maxlength="40" placeholder="Optional, e.g. Electrical" autocomplete="off">
+    </label>
+    <div class="zchips" id="sCatChips"></div>
     <label class="fl">Notes
       <textarea class="field" id="sNote" placeholder="Conditions, power, mounting, sightlines…"></textarea>
     </label>
