@@ -1,11 +1,11 @@
 /* Placing pins on the plan (tap, press and hold, drag), Move pin, and the pin list. */
-import { $, esc, fmtDate, isNote, toast } from './util.js';
+import { $, catKey, catName, esc, fmtDate, isNote, toast } from './util.js';
 import { dimsText, hasDims } from './dims.js';
 import { hydrate } from './db.js';
 import { S, sel, touch } from './state.js';
 import { renderSurvey, sheetById, syncSheet } from './sheets.js';
 import { justPinched } from './zoom.js';
-import { backToPlan, closeSheet, createStop, flushSaves, openStop, saveStop } from './stops.js';
+import { backToPlan, closeSheet, createStop, flushSaves, nextNumber, openStop, saveStop } from './stops.js';
 
 /* ---- Press and hold on the plan ----
    While placing a pin (Drop pin, or Move pin), holding a finger still for a moment lifts a pin that hovers just
@@ -54,7 +54,7 @@ function liftPin() {
     g.gx = r.left + r.width / 2 - g.x0; g.gy = r.bottom - g.y0;
     g.el.classList.add('lifted');
   } else {
-    const n = S.moving ? (movingStop() || {}).n : S.stops.filter(p => !isNote(p)).reduce((m, p) => Math.max(m, p.n || 0), 0) + 1;
+    const n = S.moving ? (movingStop() || {}).n : nextNumber(false);
     g.el = document.createElement('div'); g.el.className = 'pin ghost'; g.el.innerHTML = `<span>${n || ''}</span><i></i>`;
     inner.appendChild(g.el);
   }
@@ -148,7 +148,7 @@ function stopRow(p) {
       ${hasDims(p) && !gen ? `<span class="dim">${esc(dimsText(p))}</span>` : ''}
       ${p.note ? `<span class="note">${esc(p.note)}</span>` : ''}
       ${ph.length ? `<span class="thumbs">${ph.slice(0, 8).map(id => `<img data-blob="${id}" alt="">`).join('')}</span>` : ''}
-      <span class="sf"><span>${esc(fmtDate(p.createdAt))}</span><span>${ph.length} photo${ph.length === 1 ? '' : 's'}</span>${!gen && p.x == null && S.cur.mapId ? '<span>not on the plan</span>' : ''}${!gen && S.cur.sheets.length > 1 && sheetById(p.sheetId) ? `<span>${esc(sheetById(p.sheetId).name)}</span>` : ''}</span>
+      <span class="sf">${catKey(p) ? `<span class="cat">${esc(catName(p))}</span>` : ''}<span>${esc(fmtDate(p.createdAt))}</span><span>${ph.length} photo${ph.length === 1 ? '' : 's'}</span>${!gen && p.x == null && S.cur.mapId ? '<span>not on the plan</span>' : ''}${!gen && S.cur.sheets.length > 1 && sheetById(p.sheetId) ? `<span>${esc(sheetById(p.sheetId).name)}</span>` : ''}</span>
     </span></button>`;
 }
 /* The pin list, and under it the general notes (observations that don't belong to one spot). */

@@ -1,5 +1,5 @@
 // Making a survey: plans, sheets, pins and photos, and that it is all still there after closing the app.
-import { test, expect, openApp, newSurvey, loadPlan, dropPin, addPinNoPlan, fillPin, closePin, pinList, planColour, PLAN_PDF_3_PAGES, PLAN_PDF_SCANNED, PHOTO_A, PHOTO_B } from './helpers.js';
+import { test, expect, openApp, newSurvey, loadPlan, dropPin, addPinNoPlan, fillPin, closePin, pinList, buildReport, planColour, PLAN_PDF_3_PAGES, PLAN_PDF_SCANNED, PHOTO_A, PHOTO_B } from './helpers.js';
 
 test('a survey with a plan: drop pins, add photos, and find it all again after reopening', async ({ page }) => {
   await openApp(page);
@@ -101,4 +101,93 @@ for (const offline of [false, true]) test(`a scanned PDF plan: JPEG 2000 and fax
   near(await planColour(page, 40 / 792, 190 / 612), [30, 60, 200]);    // … blue edge
   near(await planColour(page, 594 / 792, 306 / 612), [0, 0, 0]);       // fax image: black centre
   near(await planColour(page, 430 / 792, 190 / 612), [255, 255, 255]); // … white edge
+});
+
+/* Types into fields and reloads in the same breath: far inside the half second before typing is normally saved. */
+const typeAndReload = async (page, values) => {
+  await Promise.all([page.waitForEvent('load'), page.evaluate(values => {
+    for (const [id, v] of Object.entries(values)) { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }
+    location.reload();
+  }, values)]);
+  await expect(page.locator('#surveyList .scard')).toBeVisible();
+};
+
+test('closing or reloading the app right after typing keeps the last edit', async ({ page }) => {
+  await openApp(page);
+  await newSurvey(page, 'Office fit-out', { plan: false });
+  await addPinNoPlan(page);
+  await typeAndReload(page, { sZone: 'Plant room', sNote: 'Label faded', sCat: 'Electrical', svName: 'Office level 2', setClient: 'Acme' });
+  await expect(page.locator('#surveyList .scard')).toContainText('Office level 2');
+  await page.locator('#surveyList .scard').click();
+  await expect(page.locator('#setClient')).toHaveValue('Acme');
+  await page.locator('#stopList .stop').click();
+  await expect(page.locator('#sZone')).toHaveValue('Plant room');
+  await expect(page.locator('#sNote')).toHaveValue('Label faded');
+  await expect(page.locator('#sCat')).toHaveValue('Electrical');
+  // Emptying a field counts as an edit too
+  await typeAndReload(page, { sNote: '', setClient: '' });
+  await page.locator('#surveyList .scard').click();
+  await expect(page.locator('#setClient')).toHaveValue('');
+  await page.locator('#stopList .stop').click();
+  await expect(page.locator('#sNote')).toHaveValue('');
+});
+
+test('edits noted while closing are put back on the next start, but never over newer ones or a deleted survey', async ({ page }) => {
+  await openApp(page);
+  await newSurvey(page, 'Office fit-out', { plan: false });
+  await addPinNoPlan(page);
+  await fillPin(page, { location: 'Reception' });
+  await closePin(page);
+  await page.click('#backBtn');
+  /* The state a phone is left in when the browser stops before the save is through */
+  const leave = ({ zone, later = 0, id }) => page.evaluate(async ({ zone, later, id }) => {
+    const { idb } = await import(new URL('js/db.js', location.href).href), { ls } = await import(new URL('js/util.js', location.href).href);
+    const s = (await idb.all('surveys'))[0], p = (await idb.all('stops'))[0];
+    await idb.put('surveys', { ...s, rev: 7, syncedSeq: s.seq });
+    ls.set('unsaved', JSON.stringify({ at: new Date(Date.parse(s.updatedAt) + later).toISOString(), survey: { ...s, id: id || s.id, name: zone, rev: 1 }, stops: [{ ...p, zone }] }));
+  }, { zone, later, id });
+  const stored = () => page.evaluate(async () => { const { idb } = await import(new URL('js/db.js', location.href).href), { ls } = await import(new URL('js/util.js', location.href).href); const all = await idb.all('surveys'), s = all[0]; return { count: all.length, name: s.name, rev: s.rev, dirty: s.seq !== s.syncedSeq, zone: (await idb.all('stops'))[0].zone, note: ls.get('unsaved', null) }; });
+
+  await leave({ zone: 'Lobby', later: 1000 });
+  await page.reload(); await expect(page.locator('#surveyList .scard')).toContainText('Lobby');
+  expect(await stored()).toEqual({ count: 1, name: 'Lobby', rev: 7, dirty: true, zone: 'Lobby', note: null });   // sync's own record kept, and the edit will upload
+  await leave({ zone: 'Old', later: -60_000 });
+  await page.reload(); await expect(page.locator('#surveyList .scard')).toContainText('Lobby');
+  expect(await stored()).toMatchObject({ name: 'Lobby', zone: 'Lobby', note: null });
+  await leave({ zone: 'Ghost', later: 1000, id: 'deleted-survey' });
+  await page.reload(); await expect(page.locator('#surveyList .scard')).toContainText('Lobby');
+  expect(await stored()).toMatchObject({ count: 1, name: 'Lobby', zone: 'Lobby', note: null });
+});
+
+test('a sheet renamed just before dropping a pin shows and keeps its new name', async ({ page }) => {
+  await openApp(page);
+  await newSurvey(page, 'Office fit-out');
+  await loadPlan(page);
+  await page.locator('#settings > summary').click();
+  await page.evaluate(() => {
+    const box = document.querySelector('#sheetSettings input'); box.value = 'Ground floor'; box.dispatchEvent(new Event('input', { bubbles: true }));
+    document.getElementById('addBtn').click();
+    const r = document.getElementById('mapInner').getBoundingClientRect();
+    document.getElementById('mapInner').dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 }));
+  });
+  await expect(page.locator('#sheet')).toBeVisible();
+  await expect(page.locator('#sheetSettings input')).toHaveValue('Ground floor');
+  await closePin(page);
+  await page.reload(); await page.locator('#surveyList .scard').click();
+  await expect(page.locator('.stab.on')).toContainText('Ground floor');
+});
+
+test('a deleted pin gives its number back, unless it has been in a report', async ({ page }) => {
+  await openApp(page);
+  await newSurvey(page, 'Office fit-out', { plan: false });
+  const add = async n => { await addPinNoPlan(page); await expect(page.locator('#sNum')).toHaveText('Pin ' + n); };
+  const remove = async () => { await page.click('#sDel'); await page.click('#sDel'); await expect(page.locator('#sheet')).toBeHidden(); };
+  await add(1); await closePin(page);
+  await add(2); await remove();      // dropped by mistake
+  await add(2); await closePin(page);
+  await buildReport(page);
+  await page.locator('#stopList .stop').nth(1).click(); await remove();
+  await page.reload(); await page.locator('#surveyList .scard').click();   // remembered
+  await add(3); await closePin(page);
+  await page.click('#addNoteBtn'); await expect(page.locator('#sNum')).toHaveText('Note 1');   // notes count on their own
 });

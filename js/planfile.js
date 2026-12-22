@@ -38,7 +38,7 @@ async function addPdfPages(pdf, pages, labels, base, file) {
   for (const n of pages) {
     k++; busy(pages.length > 1 ? `Preparing sheet ${k} of ${pages.length}…` : 'Preparing the sheet…');
     const r = await pdfSheetBlob(pdf, n);
-    items.push({ ...r, name: (labels && labels[n - 1]) || (pdf.numPages > 1 ? `Page ${n}` : base), page: n });
+    items.push({ ...r, name: (labels && labels[n - 1]) || (pdf.numPages > 1 ? `Sheet ${n}` : base), page: n });
   }
   if (file && file.size <= PDF_KEEP_MAX) {
     busy('Saving the sheets for sharp zoom…');
@@ -100,9 +100,11 @@ async function applySheets(items) {
   };
   const replace = S.fileMode === 'replace' && curSheet() && items.length, cur = replace && curSheet(), add = [];
   let rep = null;
+  /* Two sheets with one name can't be told apart in the tabs or the report: the second becomes "Sheet 1 (2)" */
+  const freeName = n => { const has = x => [...s.sheets, ...add].some(sh => sh.name === x); n = String(n || 'Sheet').slice(0, 40); let r = n; for (let k = 2; has(r); k++) r = `${n.slice(0, 34)} (${k})`; return r; };
   try {
     if (replace) { const it = items[0]; rep = { mapId: await put(it.blob), w: it.w, h: it.h }; await setPdf(rep, it); }
-    else for (const it of items) { const sh = { id: uid(), name: String(it.name || 'Sheet').slice(0, 40), mapId: await put(it.blob), w: it.w, h: it.h }; await setPdf(sh, it); add.push(sh); }
+    else for (const it of items) { const sh = { id: uid(), name: freeName(it.name), mapId: await put(it.blob), w: it.w, h: it.h }; await setPdf(sh, it); add.push(sh); }
   } catch (e) { for (const id of made) { try { await idb.del('blobs', id); } catch (_) {} } throw e; }
   if (S.cur !== s) { // went Back (or opened another survey) while the sheets were prepared
     for (const id of made) { try { await idb.del('blobs', id); } catch (_) {} }

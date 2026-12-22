@@ -1,6 +1,6 @@
 /* Start screen: my surveys, team surveys, expiry warnings, new survey form. */
 import { APP_VERSION } from './config.js';
-import { $, appear, esc, fmtDate, ls, storageMsg, toast, uid, vanish } from './util.js';
+import { $, appear, esc, fmtDate, ls, storageMsg, surveyDay, toast, uid, vanish } from './util.js';
 import { idb } from './db.js';
 import { S } from './state.js';
 import { cardHeld, closeCardMenu, CM, openSurvey } from './survey.js';
@@ -31,7 +31,7 @@ async function renderList() {
       if (expSoon(s)) badges.push(`<span class="badge exp">${expText(daysLeft(s))}</span>`);
       return `<button class="scard" data-id="${s.id}" data-stops="${st.length}">
         <span class="sname">${esc(s.name || 'Untitled survey')}</span>
-        <span class="smeta">${esc(fmtDate(s.createdAt, false))}${s.surveyor ? ' · ' + esc(s.surveyor) : ''}</span>
+        <span class="smeta">${esc(fmtDate(surveyDay(s), false))}${s.surveyor ? ' · ' + esc(s.surveyor) : ''}</span>
         <span class="scount"><b>${np}</b> pin${np === 1 ? '' : 's'}${nn ? ` · <b>${nn}</b> note${nn === 1 ? '' : 's'}` : ''} · <b>${ph}</b> photo${ph === 1 ? '' : 's'}${iss ? ` · <b style="color:var(--issue)">${iss}</b> issue${iss === 1 ? '' : 's'}` : ''}${s.mapId ? '' : ' · no plan'}</span>
         ${badges.length ? `<span class="badges">${badges.join('')}</span>` : ''}</button>`;
     }).join('');

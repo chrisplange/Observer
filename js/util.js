@@ -10,7 +10,8 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString
 /* Settings saved on the device. Every key gets the brand's prefix, so two brands on one web address keep apart. */
 const ls = {
   get(k, d) { try { const v = localStorage.getItem(BRAND.lsPrefix + k); return v == null ? d : v; } catch (_) { return d; } },
-  set(k, v) { try { localStorage.setItem(BRAND.lsPrefix + k, v); } catch (_) {} }
+  set(k, v) { try { localStorage.setItem(BRAND.lsPrefix + k, v); } catch (_) {} },
+  del(k) { try { localStorage.removeItem(BRAND.lsPrefix + k); } catch (_) {} }
 };
 function fmtDate(iso, withTime = true) {
   if (!iso) return '';
@@ -88,4 +89,21 @@ function ctx2d(c) { const x = c.getContext('2d'); if (!x) { dropCanvas(c); throw
 const isNote = p => !!(p && p.general);
 const stopTag = (p, short) => (isNote(p) ? (short ? 'N' : 'Note ') : (short ? '' : 'Pin ')) + p.n;
 
-export { $, appear, calm, ctx2d, dropCanvas, esc, fmtDate, hideToast, isNote, loadImg, ls, shrink, stopTag, storageMsg, toast, twoTap, uid, vanish };
+/* Categories: optional, one per pin (p.category). Compared without regard to case or spacing, so "electrical " and
+   "Electrical" are one group. "Uncategorized" is the report's own heading for pins without one, so typing it means none. */
+const catName = p => String((p && !p.general && p.category) || '').trim().replace(/\s+/g, ' ');
+const catKey = p => { const k = catName(p).normalize('NFC').toLowerCase(); return k === 'uncategorized' ? '' : k; };
+/* Pins grouped by category: [{ name, pins }], categories A to Z, pins without one last (name ''). The pins keep their order
+   and numbers. The spelling shown is the first pin's. One nameless group when no pin has a category. */
+function byCategory(pins) {
+  const m = new Map();
+  for (const p of pins) { const k = catKey(p); if (!m.has(k)) m.set(k, { name: k && catName(p), pins: [] }); m.get(k).pins.push(p); }
+  return [...m.values()].sort((a, b) => !a.name ? 1 : !b.name ? -1 : a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+}
+/* The day of the survey as an ISO time: the date set in Survey settings (s.date, "2026-03-31", a local day), else the day it was created. */
+function surveyDay(s) {
+  const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(s.date || '');
+  return m ? new Date(+m[1], +m[2] - 1, +m[3], 12).toISOString() : s.createdAt;
+}
+
+export { $, appear, byCategory, calm, catKey, catName, ctx2d, dropCanvas, esc, fmtDate, hideToast, isNote, loadImg, ls, shrink, stopTag, storageMsg, surveyDay, toast, twoTap, uid, vanish };

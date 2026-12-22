@@ -20,6 +20,7 @@ import * as shell from './shell.js';
 import { $, esc } from './util.js';
 import { openDB } from './db.js';
 import { renderList } from './list.js';
+import { recoverUnsaved } from './stops.js';
 import { scheduleSync } from './sync.js';
 import { renderInstall, renderNet } from './shell.js';
 
@@ -38,6 +39,6 @@ drive.start();
 sync.start();
 shell.start();
 renderNet(); renderInstall();
-openDB().then(renderList).then(() => scheduleSync(300)).catch(e => {
+openDB().then(recoverUnsaved).then(renderList).then(() => scheduleSync(300)).catch(e => {
   $('surveyList').innerHTML = `<div class="emptycard"><h3>Storage is not available</h3><p>This browser is blocking on-device storage (${esc(e && e.message || e)}). On iPhone, open the app from the Home Screen or a normal Safari tab, not a private tab.</p></div>`;
 });

@@ -1,5 +1,5 @@
 /* Survey settings panel. */
-import { $, esc, fmtDate, ls, toast, twoTap } from './util.js';
+import { $, esc, fmtDate, ls, surveyDay, toast, twoTap } from './util.js';
 import { dropURL, idb } from './db.js';
 import { S, touch } from './state.js';
 import { expSoon } from './list.js';
@@ -10,9 +10,15 @@ import { releaseSheetBlobs } from './planfile.js';
 import { addPendingDelete, keepSurvey, SYNC } from './sync.js';
 
 /* ---------------- settings ---------------- */
+/* Optional details for the report's cover page: field → where it's kept on the survey. */
+const COVER = [['setClient', 'client'], ['setAddress', 'address'], ['setProjectNo', 'projectNo']];
+const dayValue = iso => { const d = new Date(iso), z = n => String(n).padStart(2, '0'); return isNaN(+d) ? '' : `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; };
 function renderSettings(full) {
   const s = S.cur;
   if (full || document.activeElement !== $('setSurveyor')) $('setSurveyor').value = s.surveyor || '';
+  for (const [id, k] of COVER) if (full || document.activeElement !== $(id)) $(id).value = s[k] || '';
+  if (full || document.activeElement !== $('setDate')) $('setDate').value = dayValue(surveyDay(s));
+  $('setMeta').checked = s.reportMeta === true;
   $('setGps').checked = s.gps === true;
   $('replaceMap').textContent = s.mapId ? 'Replace this sheet' : 'Load plan';
   $('shareBox').hidden = !SYNC.available || !!s.readonly;
@@ -38,7 +44,11 @@ function renderSheetSettings(full) {
       ${n ? '' : `<button class="btn danger" data-del="${sh.id}">Remove</button>`}</div>`;
   }).join('') + `<div class="row"><button class="btn" id="setAddSheet">+ Add sheet</button></div>`;
   box.querySelectorAll('input[data-id]').forEach(inp => {
-    inp.oninput = () => debounce('sheet:' + inp.dataset.id, () => { const sh = S.cur && sheetById(inp.dataset.id); if (!sh) return; sh.name = inp.value.trim() || 'Sheet'; touch(); renderMap(); renderStops(); }, 400);
+    inp.oninput = () => {
+      const sh = S.cur && sheetById(inp.dataset.id); if (!sh) return;
+      sh.name = inp.value.trim() || 'Sheet';   // at once: a redraw before the save (say, dropping a pin) refills the box from it
+      debounce('sheet:' + sh.id, () => { const saved = touch(); if (S.cur) { renderMap(); renderStops(); } return saved; }, 400);
+    };
   });
   box.querySelectorAll('button[data-del]').forEach(b => twoTap(b, 'Remove', 'Tap again', async () => {
     const id = b.dataset.del, sh = sheetById(id); if (!sh) return;
@@ -72,8 +82,21 @@ async function deleteSurveyAction() {
 /* Start-up wiring (event handlers and the like): main.js calls this once every module has loaded. */
 function start() {
   $('setSurveyor').addEventListener('input', () => {
-    debounce('surveyor', () => { if (!S.cur) return; S.cur.surveyor = $('setSurveyor').value.trim(); ls.set('surveyor', S.cur.surveyor); touch(); $('svSurveyor').textContent = S.cur.surveyor ? 'Surveyor: ' + S.cur.surveyor : ''; }, 500);
+    if (!S.cur) return;
+    S.cur.surveyor = $('setSurveyor').value.trim();
+    debounce('surveyor', () => { if (!S.cur) return; ls.set('surveyor', S.cur.surveyor); $('svSurveyor').textContent = S.cur.surveyor ? 'Surveyor: ' + S.cur.surveyor : ''; return touch(); }, 500);
   });
+  for (const [id, k] of COVER) $(id).addEventListener('input', () => {
+    if (!S.cur) return;
+    /* Kept on the survey at once, saved a moment later: a redraw in between (say, dropping a pin) refills these boxes from it */
+    const v = $(id).value.trim(); if (v) S.cur[k] = v; else delete S.cur[k];
+    debounce(k, () => touch(), 500);
+  });
+  /* An emptied date goes back to the day the survey was created. Desktop browsers send half-typed years (0002) as they go,
+     and nothing at all for an unfinished or impossible date (badInput): those leave the saved date alone. */
+  $('setDate').onchange = () => { const el = $('setDate'), v = el.value; if (!S.cur || el.validity.badInput || (v && v < '1900')) return; if (v) S.cur.date = v; else delete S.cur.date; touch(); };
+  $('setDate').onblur = () => { if (S.cur) $('setDate').value = dayValue(surveyDay(S.cur)); };
+  $('setMeta').onchange = () => { S.cur.reportMeta = $('setMeta').checked; touch(); };
   $('setGps').onchange = () => { S.cur.gps = $('setGps').checked; touch(); };
   $('setPublic').onchange = async () => {
     S.cur.public = $('setPublic').checked; await touch();

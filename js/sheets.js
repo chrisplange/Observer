@@ -146,7 +146,9 @@ function start() {
     });
   })();
   $('svName').addEventListener('input', () => {
-    debounce('name', () => { if (S.cur) { S.cur.name = $('svName').value.trim(); touch(); } }, 500);
+    if (!S.cur) return;
+    S.cur.name = $('svName').value.trim();   // at once: a redraw before the save (say, dropping a pin) refills the box from it
+    debounce('name', () => touch(), 500);
   });
 }
 
