@@ -44,7 +44,11 @@ function renderSheetSettings(full) {
       ${n ? '' : `<button class="btn danger" data-del="${sh.id}">Remove</button>`}</div>`;
   }).join('') + `<div class="row"><button class="btn" id="setAddSheet">+ Add sheet</button></div>`;
   box.querySelectorAll('input[data-id]').forEach(inp => {
-    inp.oninput = () => debounce('sheet:' + inp.dataset.id, () => { const sh = S.cur && sheetById(inp.dataset.id); if (!sh) return; sh.name = inp.value.trim() || 'Sheet'; touch(); renderMap(); renderStops(); }, 400);
+    inp.oninput = () => {
+      const sh = S.cur && sheetById(inp.dataset.id); if (!sh) return;
+      sh.name = inp.value.trim() || 'Sheet';   // at once: a redraw before the save (say, dropping a pin) refills the box from it
+      debounce('sheet:' + sh.id, () => { const saved = touch(); if (S.cur) { renderMap(); renderStops(); } return saved; }, 400);
+    };
   });
   box.querySelectorAll('button[data-del]').forEach(b => twoTap(b, 'Remove', 'Tap again', async () => {
     const id = b.dataset.del, sh = sheetById(id); if (!sh) return;
@@ -80,7 +84,7 @@ function start() {
   $('setSurveyor').addEventListener('input', () => {
     if (!S.cur) return;
     S.cur.surveyor = $('setSurveyor').value.trim();
-    debounce('surveyor', () => { if (!S.cur) return; ls.set('surveyor', S.cur.surveyor); touch(); $('svSurveyor').textContent = S.cur.surveyor ? 'Surveyor: ' + S.cur.surveyor : ''; }, 500);
+    debounce('surveyor', () => { if (!S.cur) return; ls.set('surveyor', S.cur.surveyor); $('svSurveyor').textContent = S.cur.surveyor ? 'Surveyor: ' + S.cur.surveyor : ''; return touch(); }, 500);
   });
   for (const [id, k] of COVER) $(id).addEventListener('input', () => {
     if (!S.cur) return;

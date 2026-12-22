@@ -4,7 +4,7 @@ import { $, appear, esc, fmtDate, hideToast, storageMsg, toast, uid, vanish } fr
 import { dropURL, idb } from './db.js';
 import { S, whileBusy } from './state.js';
 import { renderList } from './list.js';
-import { flushSaves } from './stops.js';
+import { flushSaves, markReported } from './stops.js';
 import { buildReport } from './report.js';
 import { blobIdsOf, scheduleSync } from './sync.js';
 import { applyUpdate } from './shell.js';
@@ -179,7 +179,7 @@ function start() {
     const btn = $('reportBtn');
     if (btn.getAttribute('aria-busy') === 'true') return;
     if (!S.stops.length) { toast('Add a pin first. The report lists every pin.'); return; }
-    flushSaves();
+    flushSaves(); markReported();   // now, not when it's done: another survey may be open by then
     btn.setAttribute('aria-busy', 'true'); btn.setAttribute('aria-label', 'Building the report');
     toast('Building the report…', Infinity);
     try {

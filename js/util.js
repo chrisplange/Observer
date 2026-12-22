@@ -10,7 +10,8 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString
 /* Settings saved on the device. Every key gets the brand's prefix, so two brands on one web address keep apart. */
 const ls = {
   get(k, d) { try { const v = localStorage.getItem(BRAND.lsPrefix + k); return v == null ? d : v; } catch (_) { return d; } },
-  set(k, v) { try { localStorage.setItem(BRAND.lsPrefix + k, v); } catch (_) {} }
+  set(k, v) { try { localStorage.setItem(BRAND.lsPrefix + k, v); } catch (_) {} },
+  del(k) { try { localStorage.removeItem(BRAND.lsPrefix + k); } catch (_) {} }
 };
 function fmtDate(iso, withTime = true) {
   if (!iso) return '';

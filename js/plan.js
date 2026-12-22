@@ -5,7 +5,7 @@ import { hydrate } from './db.js';
 import { S, sel, touch } from './state.js';
 import { renderSurvey, sheetById, syncSheet } from './sheets.js';
 import { justPinched } from './zoom.js';
-import { backToPlan, closeSheet, createStop, flushSaves, openStop, saveStop } from './stops.js';
+import { backToPlan, closeSheet, createStop, flushSaves, nextNumber, openStop, saveStop } from './stops.js';
 
 /* ---- Press and hold on the plan ----
    While placing a pin (Drop pin, or Move pin), holding a finger still for a moment lifts a pin that hovers just
@@ -54,7 +54,7 @@ function liftPin() {
     g.gx = r.left + r.width / 2 - g.x0; g.gy = r.bottom - g.y0;
     g.el.classList.add('lifted');
   } else {
-    const n = S.moving ? (movingStop() || {}).n : S.stops.filter(p => !isNote(p)).reduce((m, p) => Math.max(m, p.n || 0), 0) + 1;
+    const n = S.moving ? (movingStop() || {}).n : nextNumber(false);
     g.el = document.createElement('div'); g.el.className = 'pin ghost'; g.el.innerHTML = `<span>${n || ''}</span><i></i>`;
     inner.appendChild(g.el);
   }

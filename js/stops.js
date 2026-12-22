@@ -1,5 +1,5 @@
 /* Pins (called stops in the code): creating them, the pin editor, saving edits, GPS, room dimensions. */
-import { $, appear, catKey, catName, esc, fmtDate, isNote, stopTag, storageMsg, toast, twoTap, uid, vanish } from './util.js';
+import { $, appear, catKey, catName, esc, fmtDate, isNote, ls, stopTag, storageMsg, toast, twoTap, uid, vanish } from './util.js';
 import { DIM_KEYS, dimsText, hasDims } from './dims.js';
 import { dropURL, hydrate, idb } from './db.js';
 import { S, sel, touch } from './state.js';
@@ -8,12 +8,25 @@ import { renderStops, startMove } from './plan.js';
 import { openLightbox, photoMarks, photoName } from './photos.js';
 import { driveSoon } from './drive.js';
 import { scheduleSync } from './sync.js';
+import { stripSync } from './files.js';
 import { applyUpdate } from './shell.js';
 
 /* ---------------- stops ---------------- */
+/* The number for the next pin (or general note): one past the highest there is, and past any that has been in a report, so a
+   number someone has seen never comes to mean another pin. A pin deleted before any report gives its number back. */
+const TOP = general => (general ? 'reportedNote' : 'reportedPin');
+const topNumber = general => S.stops.filter(p => isNote(p) === general).reduce((m, p) => Math.max(m, p.n || 0), 0);
+const nextNumber = general => Math.max(topNumber(general), S.cur[TOP(general)] || 0) + 1;
+/* A report of the open survey has been made: remember how far its numbers went. */
+function markReported() {
+  if (!S.cur || S.cur.readonly) return;
+  let changed = false;
+  for (const g of [false, true]) { const n = topNumber(g); if (n > (S.cur[TOP(g)] || 0)) { S.cur[TOP(g)] = n; changed = true; } }
+  return changed ? touch() : undefined;
+}
 /* `general`: a general note (no spot on the plan, numbered apart from the pins). */
 async function createStop(x, y, kind, general = false) {
-  const n = S.stops.filter(p => isNote(p) === general).reduce((m, p) => Math.max(m, p.n || 0), 0) + 1;
+  const n = nextNumber(general);
   const st = { id: uid(), surveyId: S.cur.id, n, x, y, sheetId: x != null ? S.cur.sheetId : null, zone: '', note: '', photos: [], issue: false, createdAt: new Date().toISOString(), gps: null };
   if (general) st.general = true;
   try { await idb.put('stops', st); } catch (e) { renderSurvey(); return toast(storageMsg(e)); }
@@ -32,12 +45,13 @@ async function createStop(x, y, kind, general = false) {
   }
 }
 /* Throws (after showing the error) so callers know the stop was not written. */
-async function saveStop(st) {
+function saveStop(st) { return tracked(writeStop(st), st.id); }
+async function writeStop(st) {
   if (S.cur?.readonly && S.cur.id === st.surveyId) return;
   try { await idb.put('stops', JSON.parse(JSON.stringify(st))); }
   catch (e) { $('sSaved').textContent = 'Not saved'; toast(storageMsg(e)); throw e; }
   if (S.selId === st.id) $('sSaved').textContent = 'Saved on this device';
-  if (S.cur && S.cur.id === st.surveyId) touch(); else touchClosed(st.surveyId);
+  await (S.cur && S.cur.id === st.surveyId ? touch() : touchClosed(st.surveyId));
 }
 const saveStopQ = st => saveStop(st).catch(() => {}); // fire-and-forget: the error is already shown
 /* Mark a survey that is no longer open as edited (e.g. a photo finished saving after Back). */
@@ -55,8 +69,7 @@ function schedule(st) {
   pending.set(st.id, setTimeout(() => { pending.delete(st.id); saveStopQ(st); }, 400));
 }
 function flushSaves() {
-  flushLater();
-  const done = [];
+  const done = flushLater();
   for (const [id, t] of pending) {
     clearTimeout(t); pending.delete(id);
     const st = S.stops.find(p => p.id === id); if (st) done.push(saveStopQ(st));
@@ -65,8 +78,41 @@ function flushSaves() {
 }
 /* Debounced survey-field saves (name, surveyor, sheet names), keyed so flushSaves can run them now. */
 const later = new Map();
-function debounce(key, fn, ms) { clearTimeout(later.get(key)?.t); later.set(key, { fn, t: setTimeout(() => { later.delete(key); fn(); }, ms) }); }
-function flushLater() { for (const [k, v] of later) { clearTimeout(v.t); later.delete(k); v.fn(); } }
+function debounce(key, fn, ms) { clearTimeout(later.get(key)?.t); later.set(key, { fn, t: setTimeout(() => { later.delete(key); tracked(fn()); }, ms) }); }   // fn returns its save's promise
+function flushLater() { const done = []; for (const [k, v] of later) { clearTimeout(v.t); later.delete(k); done.push(tracked(v.fn())); } return done; }
+/* Saves under way: promise → the pin's id ('' for the survey's own fields). */
+const under = new Map();
+function tracked(p, id = '') {
+  const q = Promise.resolve(p); under.set(q, id);
+  const end = () => under.delete(q); q.then(end, end);
+  return q;
+}
+/* The app is being hidden, closed or reloaded. The browser may stop before IndexedDB has finished, so whatever isn't
+   saved yet is first noted in localStorage, which is written on the spot. The note goes once the saves are in; if they
+   never finish, recoverUnsaved() puts it back the next time the app opens. */
+const NOTE = 'unsaved';
+function flushOnHide() {
+  const ids = new Set([...pending.keys(), ...under.values()].filter(Boolean)), stops = S.stops.filter(p => ids.has(p.id));
+  const busy = pending.size || later.size || under.size;
+  if (!busy || !S.cur || S.cur.readonly) { flushSaves(); return; }
+  const note = JSON.stringify({ at: new Date().toISOString(), survey: S.cur, stops });
+  ls.set(NOTE, note);
+  flushSaves();
+  Promise.allSettled([...under.keys()]).then(() => { if (ls.get(NOTE) === note) ls.del(NOTE); });
+}
+/* Runs once, before the first screen is drawn. Skipped if the survey is gone or was changed after the note was made. */
+async function recoverUnsaved() {
+  const raw = ls.get(NOTE); if (!raw) return;
+  try {
+    const { at, survey, stops } = JSON.parse(raw), cur = await idb.get('surveys', survey.id);
+    if (cur && !cur.readonly && Date.parse(cur.updatedAt) <= Date.parse(at) + 2000) {   // the saves it was made with may have got part of the way
+      for (const p of stops) if (await idb.has('stops', p.id)) await idb.put('stops', p);
+      const own = stripSync(cur), sync = Object.fromEntries(Object.entries(cur).filter(([k]) => !(k in own)));   // sync's own bookkeeping stays as stored
+      await idb.put('surveys', { ...stripSync(survey), ...sync, updatedAt: at, seq: Math.max(cur.seq || 0, survey.seq || 0) + 1 });
+    }
+  } catch (e) { console.warn('unsaved edits could not be put back', e); }
+  ls.del(NOTE);
+}
 
 function openStop(id) { flushSaves(); const ps = S.stops.find(x => x.id === id); if (ps && ps.sheetId && S.cur.sheetId !== ps.sheetId && sheetById(ps.sheetId)) { S.cur.sheetId = ps.sheetId; syncSheet(); S.zoom = 1; touch(false); } S.selId = id; S.armed = false; renderSurvey(); openSheet(); }
 function openSheet() { appear($('sheet')); $('sheet').scrollTop = 0; document.body.classList.add('editing'); renderSheet(true); }
@@ -142,8 +188,8 @@ function renderIssueCount() {
 
 /* Start-up wiring (event handlers and the like): main.js calls this once every module has loaded. */
 function start() {
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSaves(); });
-  window.addEventListener('pagehide', flushSaves);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushOnHide(); });
+  window.addEventListener('pagehide', flushOnHide);
   $('sClose').onclick = () => { closeSheet(); renderSurvey(); backToPlan(); };
   $('sZone').addEventListener('input', e => setZone(e.target.value.trim()));
   $('sCat').addEventListener('input', e => setCat(e.target.value.trim()));
@@ -186,4 +232,4 @@ function start() {
   });
 }
 
-export { backToPlan, closeSheet, createStop, debounce, flushSaves, openStop, renderIssueCount, renderSheet, saveStop, saveStopQ, start };
+export { backToPlan, closeSheet, createStop, debounce, flushSaves, markReported, nextNumber, openStop, recoverUnsaved, renderIssueCount, renderSheet, saveStop, saveStopQ, start };
